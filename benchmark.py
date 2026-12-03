@@ -1,13 +1,27 @@
 """Benchmark the pipeline with different numbers of worker nodes.
 
-Every node uses the same configuration (docker/worker_config.txt and the same
-CPU limit). For each node count the pipeline is run several times; the median
-total time is used to compute speedup S = T1 / Tn and efficiency E = S / n.
+Run this on the MASTER node instead of master.py. For every run it starts the
+master, tells you which worker nodes to start, waits for the run to finish,
+and records the total processing time. At the end it computes, from the
+median time of each configuration:
 
-  python benchmark.py --nodes 1,2,3,4 --runs 3            # Docker containers (real nodes)
-  python benchmark.py --nodes 1,2,3 --runs 3 --local      # processes on this machine (testing only)
+    speedup     S = T1 / Tn
+    efficiency  E = S / n
 
-Writes output/benchmark_results.csv.
+Every worker node must use the same worker_config.txt settings, and --procs
+must match their n_workers.
+
+Example (on server0, with n_workers=2 on server1 and server2):
+
+    python3 benchmark.py --nodes 1,2 --procs 2 --runs 3 --image-dir /root/bigset
+
+Then, each time it says "Start worker.py on N worker node(s)", run
+`python3 worker.py` on that many worker nodes (on server1, or server1 and
+server2). The workers exit by themselves after each run, so just run the same
+command again for the next one (press Up, then Enter).
+
+Writes output/benchmark_results.csv (summary) and output/benchmark_runs.csv
+(every run). Each run's master log is kept in output/benchmark_logs/.
 """
 import argparse
 import csv
@@ -17,109 +31,139 @@ import statistics
 import subprocess
 import sys
 import tempfile
-import time
-
-from common.protocol import load_config
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_DIR = os.path.join(BASE_DIR, "output")
-BENCHMARK_FILE = os.path.join(OUTPUT_DIR, "benchmark_results.csv")
+LOG_DIR = os.path.join(OUTPUT_DIR, "benchmark_logs")
 SUMMARY_FILE = os.path.join(OUTPUT_DIR, "run_summary.json")
+RESULTS_FILE = os.path.join(OUTPUT_DIR, "benchmark_results.csv")
+RUNS_FILE = os.path.join(OUTPUT_DIR, "benchmark_runs.csv")
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tiff"}
 
 
-def run_docker(n_nodes, procs_per_node, cpus):
-    env = dict(os.environ, MIN_WORKERS=str(n_nodes * procs_per_node), WORKER_CPUS=str(cpus))
-    compose = ["docker", "compose"]
-    try:
-        # Returns once the master and every worker container have exited
-        subprocess.run(compose + ["up", "--no-build", "--scale", f"worker={n_nodes}"],
-                       env=env, check=True, stdout=subprocess.DEVNULL)
-        subprocess.run(compose + ["cp", "master:/app/output/.", OUTPUT_DIR], env=env, check=True,
-                       stdout=subprocess.DEVNULL)
-    finally:
-        subprocess.run(compose + ["down"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def count_images(image_dir):
+    return sum(os.path.splitext(f)[1].lower() in IMAGE_EXTENSIONS for f in os.listdir(image_dir))
+
+
+def run_once(label, n_nodes, procs, config_path, log_path):
+    """Start the master, wait for n_nodes x procs worker processes, and return
+    the run summary the master writes when it finishes."""
+    if os.path.exists(SUMMARY_FILE):
+        os.remove(SUMMARY_FILE)  # so a failed run can't reuse an old summary
+
+    print(f"\n=== {label}: {n_nodes} worker node(s) x {procs} process(es) ===")
+    with open(log_path, "w", encoding="utf-8") as log:
+        master = subprocess.Popen(
+            [sys.executable, "-u", "master.py", "--config", config_path, "--quiet",
+             "--min-workers", str(n_nodes * procs)],
+            cwd=BASE_DIR, stdout=log, stderr=subprocess.STDOUT,
+        )
+        print(f">>> Start `python3 worker.py` on {n_nodes} worker node(s) now. Waiting for the run to finish...")
+        try:
+            code = master.wait()
+        except KeyboardInterrupt:
+            master.terminate()
+            master.wait()
+            raise SystemExit("\nBenchmark cancelled.")
+
+    if code != 0 or not os.path.exists(SUMMARY_FILE):
+        raise SystemExit(f"Master failed (exit code {code}). See {log_path}")
     with open(SUMMARY_FILE, encoding="utf-8") as f:
         return json.load(f)
 
 
-def run_local(n_nodes, procs_per_node, port):
-    """Master + n worker.py processes on this machine. Not separate nodes, so
-    use it only to check that the scripts work."""
-    tmp = tempfile.mkdtemp()
-    master_cfg = os.path.join(tmp, "master.txt")
-    with open(master_cfg, "w") as f:
-        f.write(f"image_dir={os.path.join(BASE_DIR, 'dataset')}\nport={port}\n")
-    master = subprocess.Popen(
-        [sys.executable, "master.py", "--config", master_cfg, "--quiet",
-         "--min-workers", str(n_nodes * procs_per_node)],
-        cwd=BASE_DIR, stdout=subprocess.DEVNULL)
-    time.sleep(0.5)
-    workers = []
-    for i in range(n_nodes):
-        cfg = os.path.join(tmp, f"worker{i}.txt")
-        with open(cfg, "w") as f:
-            f.write(f"master_host=127.0.0.1\nmaster_port={port}\n"
-                    f"n_workers={procs_per_node}\nnode_name=local-node-{i + 1}\n")
-        workers.append(subprocess.Popen([sys.executable, "worker.py", "--config", cfg],
-                                        cwd=BASE_DIR, stdout=subprocess.DEVNULL))
-    if master.wait() != 0:
-        raise SystemExit("master failed")
-    for w in workers:
-        w.wait(timeout=30)
-    with open(SUMMARY_FILE, encoding="utf-8") as f:
-        return json.load(f)
+def check_run(summary, n_nodes, procs, n_images):
+    """Return a reason the run isn't a valid measurement, or None if it is."""
+    if summary["images"] != n_images:
+        return f"only {summary['images']}/{n_images} images were processed"
+    if len(summary["nodes"]) != n_nodes:
+        return f"expected {n_nodes} worker node(s) but {len(summary['nodes'])} connected: {summary['nodes']}"
+    if summary["worker_processes"] != n_nodes * procs:
+        return (f"expected {n_nodes * procs} worker processes but {summary['worker_processes']} connected "
+                f"(is n_workers={procs} on every worker node?)")
+    if summary["reassigned"]:
+        return f"{summary['reassigned']} image(s) were reassigned after a failure"
+    return None
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--nodes", default="1,2,3", help="comma-separated worker node counts")
-    parser.add_argument("--runs", type=int, default=3, help="runs per node count")
-    parser.add_argument("--cpus", default="2", help="CPU limit per worker container (Docker mode)")
-    parser.add_argument("--local", action="store_true", help="run nodes as local processes (testing only)")
+    parser.add_argument("--nodes", default="1,2", help="comma-separated worker node counts (must include 1)")
+    parser.add_argument("--procs", type=int, required=True,
+                        help="n_workers on each worker node (must match their worker_config.txt)")
+    parser.add_argument("--runs", type=int, default=3, help="measured runs per node count")
+    parser.add_argument("--image-dir", default=os.path.join(BASE_DIR, "dataset"),
+                        help="images to process (a bigger set gives more reliable timings)")
+    parser.add_argument("--port", type=int, default=5000)
+    parser.add_argument("--warmup", action="store_true", help="do one extra, discarded run first")
     args = parser.parse_args()
 
     node_counts = sorted({int(n) for n in args.nodes.split(",")})
     if node_counts[0] != 1:
         raise SystemExit("--nodes must include 1, since speedup is relative to T1")
-    procs = int(load_config(os.path.join(BASE_DIR, "docker", "worker_config.txt"))["n_workers"])
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    image_dir = os.path.abspath(args.image_dir)
+    if not os.path.isdir(image_dir):
+        raise SystemExit(f"Image directory not found: {image_dir}")
+    n_images = count_images(image_dir)
 
-    if not args.local:
-        print("Building images...")
-        subprocess.run(["docker", "compose", "build"], check=True)
+    os.makedirs(LOG_DIR, exist_ok=True)
+    config_path = os.path.join(tempfile.mkdtemp(), "master_config.txt")
+    with open(config_path, "w", encoding="utf-8") as f:
+        f.write(f"image_dir={image_dir}\nport={args.port}\n")
 
-    def run(n, port=5100):
-        return run_local(n, procs, port) if args.local else run_docker(n, procs, args.cpus)
+    total_runs = args.runs * len(node_counts) + args.warmup
+    print("----- Distributed OCR Benchmark -----")
+    print(f"Images: {n_images} in {image_dir}")
+    print(f"Worker node counts: {node_counts}, {args.procs} process(es) per node")
+    print(f"Runs: {total_runs} in total (you will start the workers for each one)")
 
-    print("Warm-up run (discarded)...")
-    run(node_counts[-1])
+    if args.warmup:
+        run_once("Warm-up (discarded)", node_counts[-1], args.procs, config_path,
+                 os.path.join(LOG_DIR, "warmup.log"))
 
-    # Cycle through the node counts on each pass so slow drift affects all of them equally
+    # Cycle through the node counts on each pass so slow drift (other users on
+    # the Proxmox host, thermal throttling) affects all of them equally.
     times = {n: [] for n in node_counts}
+    runs = []
     for r in range(1, args.runs + 1):
         for n in node_counts:
-            summary = run(n)
+            while True:
+                label = f"Run {r}/{args.runs}"
+                summary = run_once(label, n, args.procs, config_path,
+                                   os.path.join(LOG_DIR, f"nodes{n}_run{r}.log"))
+                problem = check_run(summary, n, args.procs, n_images)
+                if problem is None:
+                    break
+                print(f"!!! Not a valid measurement: {problem}. Repeating this run.")
             times[n].append(summary["total_ms"])
-            print(f"Run {r}/{args.runs}, {n} node(s) x {procs} process(es): "
-                  f"{summary['total_ms']:.0f} ms, {summary['images']} images, nodes={len(summary['nodes'])}")
+            runs.append([n, args.procs, r, f"{summary['total_ms']:.0f}", " ".join(summary["nodes"])])
+            print(f"{label}, {n} node(s): {summary['total_ms']:.0f} ms ({', '.join(summary['nodes'])})")
+
+    with open(RUNS_FILE, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["Worker Nodes", "Processes per Node", "Run", "Total Time (ms)", "Nodes"])
+        writer.writerows(runs)
 
     t1 = statistics.median(times[1])
     header = ["Worker Nodes", "Processes per Node", "Median Time (ms)", "Speedup", "Efficiency"]
     rows = []
     for n in node_counts:
         tn = statistics.median(times[n])
-        s = t1 / tn
-        rows.append([n, procs, f"{tn:.0f}", f"{s:.2f}", f"{s / n:.2f}"])
-    with open(BENCHMARK_FILE, "w", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerows([header] + rows)
+        speedup = t1 / tn
+        rows.append([n, args.procs, f"{tn:.0f}", f"{speedup:.2f}", f"{speedup / n:.2f}"])
+    with open(RESULTS_FILE, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(header)
+        writer.writerows(rows)
 
     print()
     print("".join(f"{h:>20}" for h in header))
     for row in rows:
         print("".join(f"{v:>20}" for v in row))
-    print(f"\nResults written to {BENCHMARK_FILE}")
-    if args.local:
-        print("NOTE: --local runs every node on this machine. Use Docker mode for the report.")
+    print(f"\nSummary written to {RESULTS_FILE}")
+    print(f"Every run written to {RUNS_FILE}")
+    print("Note: ocr_results.csv now holds the last benchmark run. Run master.py on the"
+          " normal dataset again for the final deliverable.")
 
 
 if __name__ == "__main__":
