@@ -74,7 +74,7 @@ Every frame is `[4-byte length][JSON header][payload]`. JSON is used instead of 
 apt update
 apt install -y git python3 python3-pip tesseract-ocr
 pip3 install --break-system-packages pytesseract pillow
-git clone <this repo> mp2 && cd mp2
+git clone https://github.com/kelliekaw/distributed-ocr-pipeline mp2 && cd mp2
 ```
 
 On the **worker** containers, delete the images so only the master has them: `rm -rf dataset`.
