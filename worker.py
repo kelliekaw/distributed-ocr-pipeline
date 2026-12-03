@@ -137,7 +137,7 @@ def main():
         for i in range(1, n_workers + 1)
     ]
 
-    # If this node is stopped (Ctrl+C, kill, docker stop), stop the worker
+    # If this node is stopped (Ctrl+C or kill), stop the worker
     # processes too. Their connections drop and the master reassigns their images.
     def stop(signum, frame):
         for p in procs:

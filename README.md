@@ -2,19 +2,27 @@
 
 Extends the parallel OCR pipeline from Machine Project 1 into a distributed system: one **master node** that holds the images and several **worker nodes** that do the preprocessing and Tesseract OCR. The nodes talk only over TCP.
 
+Deployed on three CCSCloud2 (Proxmox VE) containers:
+
+| Container | Role |
+|---|---|
+| `csc611m-08-server0` | Master (only node with `dataset/`) |
+| `csc611m-08-server1` | Worker node 1 |
+| `csc611m-08-server2` | Worker node 2 |
+
 ```
                  ┌──────────────── master node ────────────────┐
                  │ dataset/   TaskBoard (one Condition/lock)   │
                  │            PENDING → IN_PROGRESS → DONE     │
                  │ one handler thread per worker connection    │
-                 └───────▲───────────────▲───────────────▲─────┘
-              TCP        │               │               │
-         ┌───────────────┴──┐   ┌────────┴─────────┐    ...
-         │ worker node 1    │   │ worker node 2    │
-         │  process 1 ◄─┐   │   │  process 1       │
-         │  process 2   │   │   │  process 2       │
-         │  shared: print lock, processed counter  │
-         └──────────────────┘   └──────────────────┘
+                 └───────▲───────────────────────────────▲─────┘
+              TCP        │                               │
+         ┌───────────────┴──────────┐   ┌────────────────┴─────────┐
+         │ worker node 1            │   │ worker node 2            │
+         │  process 1, process 2    │   │  process 1, process 2    │
+         │  shared: print lock,     │   │  shared: print lock,     │
+         │  processed counter       │   │  processed counter       │
+         └──────────────────────────┘   └──────────────────────────┘
 ```
 
 ## Files
@@ -26,7 +34,7 @@ Extends the parallel OCR pipeline from Machine Project 1 into a distributed syst
 | `common/protocol.py` | Message framing (length-prefixed JSON header + raw image bytes) and config parsing |
 | `common/ocr.py` | Preprocessing and Tesseract inference (from MP1) |
 | `master_config.txt` / `worker_config.txt` | Config files from the spec |
-| `benchmark.py` | Runs 1..N worker nodes and computes speedup and efficiency |
+| `benchmark.py` | Runs the master repeatedly for 1..N worker nodes and computes speedup and efficiency |
 | `tests/test_taskboard.py` | Unit tests for the master's shared state (reassignment, exactly-once, no deadlock) |
 
 ## Protocol
@@ -52,35 +60,58 @@ Every frame is `[4-byte length][JSON header][payload]`. JSON is used instead of 
 - `release_worker()` runs whenever a worker's connection ends abnormally. It puts that worker's in-progress images back at the front of the queue and calls `notify_all()`.
 
 **How a failed worker is detected:**
-1. The worker crashes or its container is killed: its TCP connection closes, so the master's `recv` raises an error right away.
+1. The worker process crashes or is killed: its TCP connection closes, so the master's `recv` raises an error right away.
 2. The worker hangs but stays connected: the socket has a `task_timeout` (default 120 s, set in `master_config.txt`) while the worker holds an image.
-3. The machine disappears without closing the connection: TCP keepalive (10 s idle, then 3 probes 5 s apart) eventually raises an error.
+3. The whole node disappears without closing the connection (e.g. stopped in Proxmox): TCP keepalive (10 s idle, then 3 probes 5 s apart) raises an error after about 25 s.
 
 **Worker node.** It runs `n_workers` OS processes (`multiprocessing`). They share a print lock and two counters (images processed, total OCR time), which are updated under `stats_lock`. Each process owns its own socket, so messages never interleave.
 
 **Shutdown.** When the last image is `DONE`, `complete()` sets `all_done` and calls `notify_all()`. Every waiting handler then replies `SHUTDOWN`, and each worker process exits; the worker node joins its processes and prints a summary. The master writes the CSV, waits up to 15 s for all connections to close (force-closing any that don't), stops the server and exits.
 
+## Setup (every container)
+
+```bash
+apt update
+apt install -y git python3 python3-pip tesseract-ocr
+pip3 install --break-system-packages pytesseract pillow
+git clone <this repo> mp2 && cd mp2
+```
+
+On the **worker** containers, delete the images so only the master has them: `rm -rf dataset`.
+
+Configure:
+- **Master** — `master_config.txt`: `image_dir=dataset`, `port=5000`
+- **Workers** — `worker_config.txt`: `master_host=<master IP from hostname -I>`, `master_port=5000`, `n_workers=<nproc>`
+
+Use the same `n_workers` on every worker node.
+
 ## Running
 
-Install Python 3, Tesseract, `pip install pytesseract pillow` on each worker machine. Copy the project to every machine, but put `dataset/` on the master only. Then:
-- master: set `image_dir` and `port` in `master_config.txt` → `python master.py`
-- each worker: set `master_host` to the master's IP in `worker_config.txt` → `python worker.py`
+1. Master: `python3 master.py` (optionally `--min-workers N` to wait for N worker processes before starting)
+2. Each worker: `python3 worker.py`
 
-Open the port in the master's firewall.
+The workers exit by themselves when the master finishes. Results are in `output/ocr_results.csv` on the master.
 
-### Option C: one machine (for development only)
+### Fault-tolerance demo
 
-Run `python master.py` in one terminal, then `python worker.py` in two others. This works, but it is **not** separate nodes, so don't use it for the report.
+While images are being processed, stop one worker node, either with **Stop** in Proxmox or `pkill -9 -f worker.py` on that node. The master log shows `FAILED` and `Reassigning N image(s) ...`. The run still finishes with every image exactly once and `Images reassigned after failures: N` in the summary. Use a larger image set so the run lasts long enough to interrupt.
+
+`kill -9` on only the parent `worker.py` process leaves its child processes running (SIGKILL can't be caught), so use `pkill -f` or stop the node instead.
 
 ## Benchmarking
 
+Run on the master instead of `master.py`:
+
 ```bash
-python benchmark.py --nodes 1,2,3,4 --runs 3 --cpus 2
+python3 benchmark.py --nodes 1,2 --procs 2 --runs 3 --image-dir /root/bigset
 ```
 
-Every worker node gets the same config (`n_workers=2`) and the same CPU limit. The script runs each node count `--runs` times after one warm-up run, takes the median, and writes `output/benchmark_results.csv` with S = T1/Tn and E = S/n. The time measured is from the first image handed out to the last result received; the master waits until every worker process has connected before handing out the first image.
+For every run it starts the master and prints how many worker nodes to start; run `python3 worker.py` on that many worker nodes. Runs where the wrong number of nodes or processes connected, or an image had to be reassigned, are discarded and repeated. It writes:
+- `output/benchmark_results.csv`: median time, S = T1/Tn and E = S/n per node count
+- `output/benchmark_runs.csv`: every individual run
+- `output/benchmark_logs/`: the master log of each run
 
-When all containers run on one computer, they share its cores. Speedup stops growing once (nodes × CPUs per node) exceeds the number of cores you have. Point that out when you pick the optimal configuration.
+`--procs` must match `n_workers` on the worker nodes. Repeat with different `n_workers` values to find the optimal configuration. Afterwards, run `master.py` on the normal dataset again, since each benchmark run overwrites `ocr_results.csv`.
 
 ## Other master output
 
@@ -89,5 +120,5 @@ At the end, the master prints the number of nodes and processes it saw, images p
 ## Tests
 
 ```bash
-python -m unittest discover tests
+python3 -m unittest discover tests
 ```
