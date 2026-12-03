@@ -26,7 +26,6 @@ Extends the parallel OCR pipeline from Machine Project 1 into a distributed syst
 | `common/protocol.py` | Message framing (length-prefixed JSON header + raw image bytes) and config parsing |
 | `common/ocr.py` | Preprocessing and Tesseract inference (from MP1) |
 | `master_config.txt` / `worker_config.txt` | Config files from the spec |
-| `docker/`, `docker-compose.yml` | Containers for the master and worker nodes |
 | `benchmark.py` | Runs 1..N worker nodes and computes speedup and efficiency |
 | `tests/test_taskboard.py` | Unit tests for the master's shared state (reassignment, exactly-once, no deadlock) |
 
@@ -62,25 +61,6 @@ Every frame is `[4-byte length][JSON header][payload]`. JSON is used instead of 
 **Shutdown.** When the last image is `DONE`, `complete()` sets `all_done` and calls `notify_all()`. Every waiting handler then replies `SHUTDOWN`, and each worker process exits; the worker node joins its processes and prints a summary. The master writes the CSV, waits up to 15 s for all connections to close (force-closing any that don't), stops the server and exits.
 
 ## Running
-
-### Option A: Docker (recommended; each container is a node)
-
-```bash
-docker compose up --build --scale worker=2          # 1 master + 2 worker nodes
-docker compose cp master:/app/output/. ./output/    # get ocr_results.csv out
-docker compose down
-```
-
-The dataset is copied into the **master image only**. The worker image contains code and Tesseract but no images, and no volumes are mounted. Each worker node uses `docker/worker_config.txt` (`master_host=master`, the Compose service name).
-
-**Fault-tolerance demo:**
-```bash
-docker compose up --build --scale worker=2          # terminal 1
-docker kill ocr-worker-2                            # terminal 2, while images are processing
-```
-The master log shows `FAILED` and `Reassigning N image(s) ...`. The run still finishes with 100 rows and `Images reassigned after failures: N` in the summary. With 100 images a run takes only a few seconds, so be quick, or put more images in `dataset/`.
-
-### Option B: separate machines or VMs
 
 Install Python 3, Tesseract, `pip install pytesseract pillow` on each worker machine. Copy the project to every machine, but put `dataset/` on the master only. Then:
 - master: set `image_dir` and `port` in `master_config.txt` → `python master.py`
