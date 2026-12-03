@@ -162,8 +162,7 @@ def main():
         print("".join(f"{v:>20}" for v in row))
     print(f"\nSummary written to {RESULTS_FILE}")
     print(f"Every run written to {RUNS_FILE}")
-    print("Note: ocr_results.csv now holds the last benchmark run. Run master.py on the"
-          " normal dataset again for the final deliverable.")
+    print("Note: ocr_results.csv now holds the last benchmark run.")
 
 
 if __name__ == "__main__":

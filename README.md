@@ -103,7 +103,7 @@ While images are being processed, stop one worker node, either with **Stop** in 
 Run on the master instead of `master.py`:
 
 ```bash
-python3 benchmark.py --nodes 1,2 --procs 2 --runs 3 --image-dir /root/bigset
+python3 benchmark.py --nodes 1,2 --procs 2 --runs 3 --image-dir /dataset
 ```
 
 For every run it starts the master and prints how many worker nodes to start; run `python3 worker.py` on that many worker nodes. Runs where the wrong number of nodes or processes connected, or an image had to be reassigned, are discarded and repeated. It writes:
