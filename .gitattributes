@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.png binary
+*.traineddata binary
+# csv.writer emits CRLF; keep result files byte-for-byte as generated
+output/*.csv -text
