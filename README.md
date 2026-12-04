@@ -34,7 +34,7 @@ Deployed on three CCSCloud2 (Proxmox VE) containers:
 | `common/protocol.py` | Message framing (length-prefixed JSON header + raw image bytes) and config parsing |
 | `common/ocr.py` | Preprocessing and Tesseract inference (from MP1) |
 | `master_config.txt` / `worker_config.txt` | Config files from the spec |
-| `benchmark.py` | Runs the master repeatedly for 1..N worker nodes and computes speedup and efficiency |
+| `benchmark.py` | Runs the master repeatedly for every worker-node count and processes-per-node value, and computes speedup and efficiency |
 | `make_dataset.py` | Copies `dataset/` N times (with labels) to make a larger set for benchmarking and the fault-tolerance demo |
 | `tests/test_taskboard.py` | Unit tests for the master's shared state (reassignment, exactly-once, no deadlock) |
 
@@ -65,7 +65,7 @@ Every frame is `[4-byte length][JSON header][payload]`. JSON is used instead of 
 2. The worker hangs but stays connected: the socket has a `task_timeout` (default 120 s, set in `master_config.txt`) while the worker holds an image.
 3. The whole node disappears without closing the connection (e.g. stopped in Proxmox): TCP keepalive (10 s idle, then 3 probes 5 s apart) raises an error after about 25 s.
 
-**Worker node.** It runs `n_workers` OS processes (`multiprocessing`). They share a print lock and two counters (images processed, total OCR time), which are updated under `stats_lock`. Each process owns its own socket, so messages never interleave.
+**Worker node.** It runs `n_workers` OS processes (`multiprocessing`). They share a print lock and two counters (images processed, total OCR time), which are updated under `stats_lock`. Each process owns its own socket, so messages never interleave. Before asking for each task, a process checks that its parent `worker.py` is still alive (its parent PID is unchanged and `multiprocessing.parent_process().is_alive()`); if the parent was killed, even with SIGKILL, the process disconnects and exits instead of running orphaned.
 
 **Shutdown.** When the last image is `DONE`, `complete()` sets `all_done` and calls `notify_all()`. Every waiting handler then replies `SHUTDOWN`, and each worker process exits; the worker node joins its processes and prints a summary. The master writes the CSV, waits up to 15 s for all connections to close (force-closing any that don't), stops the server and exits.
 
@@ -89,37 +89,45 @@ Use the same `n_workers` on every worker node.
 ## Running
 
 1. Master: `python3 master.py` (optionally `--min-workers N` to wait for N worker processes before starting)
-2. Each worker: `python3 worker.py`
+2. Each worker: `python3 worker.py` (optionally `--n-workers N` to override `n_workers` from `worker_config.txt` without editing it)
 
 The workers exit by themselves when the master finishes. Results are in `output/ocr_results.csv` on the master.
 
 ### Fault-tolerance demo
 
-While images are being processed, stop one worker node, either with **Stop** in Proxmox or `pkill -9 -f worker.py` on that node. The master log shows `FAILED` and `Reassigning N image(s) ...`. The run still finishes with every image exactly once and `Images reassigned after failures: N` in the summary. Use a larger image set so the run lasts long enough to interrupt.
+Use a larger image set so the run lasts long enough to interrupt. Every step runs on the master (server0) unless noted.
 
-`kill -9` on only the parent `worker.py` process leaves its child processes running (SIGKILL can't be caught), so use `pkill -f` or stop the node instead.
+1. Build the big set: `python3 make_dataset.py --copies 20 --out /root/bigset` (2000 images).
+2. Point a config at it: `printf 'image_dir=/root/bigset\nport=5000\n' > /root/bigset_config.txt`
+3. Start the master and wait for all 4 worker processes: `python3 master.py --config /root/bigset_config.txt --min-workers 4 | tee output/fault_tolerance_demo.log`
+4. On server1 and server2: `python3 worker.py --n-workers 2`
+5. Mid-run, stop server2 with **Stop** in Proxmox (or `pkill -9 -f worker.py` on it). Within about 25 s the master logs `FAILED` and `Reassigning N image(s) ...`, and server1 finishes the rest.
+6. Check the summary shows `Total Images Processed: 2000 / 2000` and `Images reassigned after failures: N`, then verify the CSV:
+
+```bash
+tail -n +2 output/ocr_results.csv | cut -d, -f2 | sort | uniq -d | wc -l   # 0 (no duplicates)
+tail -n +2 output/ocr_results.csv | wc -l                                  # 2000 (image count)
+```
+
+These line-based checks assume each extracted text is on one line, which holds for this dataset. Afterwards, run `python3 master.py` on the normal dataset again so `ocr_results.csv` holds the 100-image results.
+
+Killing only the parent `worker.py` (`kill -9 <pid>`) also works now: its child processes notice the parent is gone, finish their current image and disconnect.
 
 ## Benchmarking
 
-Run on the master instead of `master.py`:
+Build the large set first (step 1 above); 100 images finish in about 2 s, which is too short for stable timings. Then run on the master instead of `master.py`:
 
 ```bash
-python3 benchmark.py --nodes 1,2 --procs 2 --runs 3 --image-dir /dataset
+python3 benchmark.py --nodes 1,2 --procs 1,2,4,8 --runs 3 --image-dir /root/bigset
 ```
 
-For every run it starts the master and prints how many worker nodes to start; run `python3 worker.py` on that many worker nodes. Runs where the wrong number of nodes or processes connected, or an image had to be reassigned, are discarded and repeated. It writes:
-- `output/benchmark_results_p<procs>.csv`: median time, S = T1/Tn and E = S/n per node count
+`--procs` takes one value or a comma-separated list. For each processes-per-node value it runs the full node-count sweep (a discarded warm-up first if `--warmup` is given, then `--runs` passes cycling through the node counts). Before each run it prints the exact command, e.g. ``>>> Start `python3 worker.py --n-workers 4` on 2 worker node(s) now``; run it on that many worker nodes, so you never edit `worker_config.txt` between runs. Runs where the wrong number of nodes or processes connected, or an image had to be reassigned, are discarded and repeated. It writes:
+- `output/benchmark_results_p<procs>.csv`: median time, S = T1/Tn and E = S/n per node count (T1 = 1 node with the same processes per node)
 - `output/benchmark_runs_p<procs>.csv`: every individual run
-- `output/benchmark_all.csv`: every nodes × processes configuration measured so far, with throughput (images/s), S and E; the fastest one is printed at the end
+- `output/benchmark_all.csv`: every nodes × processes configuration measured so far, with throughput (images/s), S and E
 - `output/benchmark_logs/`: the master log of each run
 
-`--procs` must match `n_workers` on the worker nodes. Repeat with different `n_workers` values (e.g. 1, 2, 4, `nproc`) to find the optimal configuration.
-
-100 images finish in about 2 s, which is short for stable timings and too short to stop a node mid-run. Build a larger set on the master first:
-
-```bash
-python3 make_dataset.py --copies 20 --out /root/bigset   # 2000 images + labels.txt
-``` Afterwards, run `master.py` on the normal dataset again, since each benchmark run overwrites `ocr_results.csv`.
+At the end it prints one table of every configuration and the fastest one. Each benchmark run overwrites `ocr_results.csv`, so run `master.py` on the normal dataset again afterwards.
 
 ## Other master output
 
