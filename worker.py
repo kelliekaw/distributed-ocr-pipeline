@@ -50,6 +50,15 @@ def worker_process(host, port, node, proc, print_lock, stats_lock, processed, bu
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     from common.ocr import decode_image, preprocess_image, run_ocr
 
+    parent_pid = os.getppid()
+    parent = mp.parent_process()
+
+    def parent_died():
+        # On Linux a child whose parent dies is re-parented, so its ppid
+        # changes. Windows never re-parents, so also watch the parent's
+        # process handle through multiprocessing.
+        return os.getppid() != parent_pid or (parent is not None and not parent.is_alive())
+
     sock = connect(host, port, print_lock, node, proc)
     if sock is None:
         return
@@ -61,6 +70,12 @@ def worker_process(host, port, node, proc, print_lock, stats_lock, processed, bu
             log(print_lock, node, proc, f"Registered with master as {worker_id}")
 
             while True:
+                # If worker.py itself was killed (e.g. SIGKILL, which it can't
+                # catch to stop us), finish here instead of running orphaned.
+                # Closing the socket lets the master see this process leave.
+                if parent_died():
+                    log(print_lock, node, proc, "Parent worker.py process died; disconnecting")
+                    return
                 send_msg(sock, {"type": "GET_TASK"})
                 header, payload = recv_msg(sock)
 
