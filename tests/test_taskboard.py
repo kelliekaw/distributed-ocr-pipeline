@@ -45,6 +45,21 @@ class TaskBoardTest(unittest.TestCase):
         self.assertIsNone(board.get_task("w2"))
         self.assertTrue(board.all_done.is_set())
 
+    def test_disconnect_before_dispatch_does_not_count_towards_min_workers(self):
+        board = TaskBoard(["a.png"], min_workers=2)
+        board.register_worker()
+        board.register_worker()
+        board.unregister_worker()  # second worker leaves before the first dispatch
+        got = []
+        waiter = threading.Thread(target=lambda: got.append(board.get_task("w1")))
+        waiter.start()
+        time.sleep(0.2)
+        self.assertTrue(waiter.is_alive(), "must wait: only 1 of 2 required workers is connected")
+        self.assertIsNone(board.first_dispatch)
+        board.register_worker()  # a replacement joins
+        waiter.join(timeout=2)
+        self.assertEqual(got, [(1, "a.png")])
+
     def test_many_threads_with_random_failures(self):
         n_images = 300
         board = TaskBoard([f"{i:04d}.png" for i in range(n_images)], min_workers=0)

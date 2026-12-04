@@ -75,6 +75,13 @@ class TaskBoard:
             # Wake handlers that are waiting for enough workers to join
             self.cond.notify_all()
 
+    def unregister_worker(self):
+        """A registered worker disconnected. Without this, a process that
+        connects and leaves before the first dispatch would still count
+        towards min_workers and could start a benchmark run too early."""
+        with self.cond:
+            self.registered -= 1
+
     def get_task(self, worker_id):
         """Block until a task is available. Returns (task_id, filename), or
         None when every image is DONE and the worker should shut down."""
@@ -166,6 +173,7 @@ class WorkerHandler(socketserver.BaseRequestHandler):
         enable_keepalive(sock)
         peer = "%s:%d" % self.client_address
         worker_id = None
+        registered = False
         with server.conn_lock:
             server.connections.add(sock)
         try:
@@ -181,6 +189,7 @@ class WorkerHandler(socketserver.BaseRequestHandler):
                 server.nodes.add(header.get("node", peer))
             send_msg(sock, {"type": "WELCOME", "worker_id": worker_id})
             server.board.register_worker()
+            registered = True
             log(f"{worker_id} connected from {peer}")
             self.serve(sock, worker_id)
         except (ConnectionClosed, ConnectionError, socket.timeout, OSError, ValueError) as error:
@@ -189,6 +198,8 @@ class WorkerHandler(socketserver.BaseRequestHandler):
             elif not server.board.all_done.is_set():
                 log(f"{worker_id} FAILED: {type(error).__name__}: {error}")
         finally:
+            if registered:
+                server.board.unregister_worker()
             if worker_id is not None:
                 lost = server.board.release_worker(worker_id)
                 if lost:
