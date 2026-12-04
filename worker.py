@@ -101,6 +101,8 @@ def main():
     sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description="Distributed OCR worker node")
     parser.add_argument("--config", default=os.path.join(BASE_DIR, "worker_config.txt"))
+    parser.add_argument("--n-workers", type=int, default=None,
+                        help="override n_workers from the config file (e.g. between benchmark runs)")
     args = parser.parse_args()
 
     if not os.path.exists(args.config):
@@ -110,9 +112,14 @@ def main():
     if not host:
         raise SystemExit(f"{args.config}: master_host is required")
     port = int(config["master_port"])
-    n_workers = int(config["n_workers"])
-    if n_workers < 1:
-        raise SystemExit(f"{args.config}: n_workers must be at least 1")
+    if args.n_workers is not None:
+        if args.n_workers < 1:
+            raise SystemExit("--n-workers must be at least 1")
+        n_workers = args.n_workers
+    else:
+        n_workers = int(config["n_workers"])
+        if n_workers < 1:
+            raise SystemExit(f"{args.config}: n_workers must be at least 1")
     node = config.get("node_name") or socket.gethostname()
 
     from common.ocr import check_tesseract
