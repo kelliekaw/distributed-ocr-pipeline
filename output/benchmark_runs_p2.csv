@@ -1,0 +1,7 @@
+Worker Nodes,Processes per Node,Run,Total Time (ms),Nodes
+1,2,1,83154,csc611m-08-server1
+2,2,1,37430,csc611m-08-server1 csc611m-08-server2
+1,2,2,82819,csc611m-08-server1
+2,2,2,37656,csc611m-08-server1 csc611m-08-server2
+1,2,3,84231,csc611m-08-server1
+2,2,3,38034,csc611m-08-server1 csc611m-08-server2

@@ -1,0 +1,34 @@
+----- Distributed OCR Pipeline: Master -----
+Image directory: /root/bigset
+Images queued: 2000
+Listening on port 5000
+Waiting for 4 worker processes before dispatching
+[master    35.92s] csc611m-08-server1/p1#1 connected from 10.20.201.58:35244
+[master    35.92s] csc611m-08-server1/p2#2 connected from 10.20.201.58:35232
+[master    38.60s] csc611m-08-server2/p1#3 connected from 10.20.201.59:33210
+[master    38.60s] csc611m-08-server2/p2#4 connected from 10.20.201.59:33222
+[master    76.03s] csc611m-08-server1/p2#2 told to shut down
+[master    76.03s] All images done. Sending SHUTDOWN to workers.
+[master    76.03s] csc611m-08-server2/p2#4 told to shut down
+[master    76.03s] csc611m-08-server2/p1#3 told to shut down
+[master    76.03s] csc611m-08-server1/p1#1 told to shut down
+[master    76.03s] Results written to /root/mp2/output/ocr_results.csv
+
+----- Pipeline Summary -----
+Total Images Processed: 2000 / 2000
+Worker nodes seen: 2 (csc611m-08-server1, csc611m-08-server2)
+Worker processes seen: 4
+Images reassigned after failures: 0
+Duplicate results rejected: 0
+Total Processing Time (first dispatch to last result): 37429.86 ms
+Images per worker process:
+  csc611m-08-server1/p1#1: 458
+  csc611m-08-server1/p2#2: 456
+  csc611m-08-server2/p1#3: 542
+  csc611m-08-server2/p2#4: 544
+
+----- Accuracy Report -----
+Total Characters: 16760
+Total Errors: 540
+Character Accuracy: 96.78%
+Word Accuracy: 87.00%

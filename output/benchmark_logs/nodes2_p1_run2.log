@@ -1,0 +1,28 @@
+----- Distributed OCR Pipeline: Master -----
+Image directory: /root/bigset
+Images queued: 2000
+Listening on port 5000
+Waiting for 2 worker processes before dispatching
+[master    81.56s] csc611m-08-server1/p1#1 connected from 10.20.201.58:35292
+[master    85.75s] csc611m-08-server2/p1#2 connected from 10.20.201.59:56524
+[master   154.42s] csc611m-08-server2/p1#2 told to shut down
+[master   154.42s] All images done. Sending SHUTDOWN to workers.
+[master   154.42s] csc611m-08-server1/p1#1 told to shut down
+[master   154.42s] Results written to /root/mp2/output/ocr_results.csv
+
+----- Pipeline Summary -----
+Total Images Processed: 2000 / 2000
+Worker nodes seen: 2 (csc611m-08-server1, csc611m-08-server2)
+Worker processes seen: 2
+Images reassigned after failures: 0
+Duplicate results rejected: 0
+Total Processing Time (first dispatch to last result): 68669.59 ms
+Images per worker process:
+  csc611m-08-server1/p1#1: 980
+  csc611m-08-server2/p1#2: 1020
+
+----- Accuracy Report -----
+Total Characters: 16760
+Total Errors: 540
+Character Accuracy: 96.78%
+Word Accuracy: 87.00%

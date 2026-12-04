@@ -1,0 +1,3 @@
+Worker Nodes,Processes per Node,Median Time (ms),Speedup,Efficiency
+1,8,80675,1.00,1.00
+2,8,39563,2.04,1.02

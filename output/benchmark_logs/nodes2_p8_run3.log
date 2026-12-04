@@ -1,0 +1,70 @@
+----- Distributed OCR Pipeline: Master -----
+Image directory: /root/bigset
+Images queued: 2000
+Listening on port 5000
+Waiting for 16 worker processes before dispatching
+[master    22.43s] csc611m-08-server1/p4#1 connected from 10.20.201.58:50208
+[master    22.43s] csc611m-08-server1/p5#2 connected from 10.20.201.58:50210
+[master    22.44s] csc611m-08-server1/p7#3 connected from 10.20.201.58:50222
+[master    22.44s] csc611m-08-server1/p1#4 connected from 10.20.201.58:50228
+[master    22.44s] csc611m-08-server1/p3#5 connected from 10.20.201.58:50244
+[master    22.44s] csc611m-08-server1/p2#6 connected from 10.20.201.58:50260
+[master    22.44s] csc611m-08-server1/p8#7 connected from 10.20.201.58:50276
+[master    22.44s] csc611m-08-server1/p6#8 connected from 10.20.201.58:50280
+[master    24.23s] csc611m-08-server2/p2#9 connected from 10.20.201.59:54196
+[master    24.23s] csc611m-08-server2/p1#10 connected from 10.20.201.59:54182
+[master    24.24s] csc611m-08-server2/p3#11 connected from 10.20.201.59:54212
+[master    24.24s] csc611m-08-server2/p7#12 connected from 10.20.201.59:54228
+[master    24.24s] csc611m-08-server2/p4#13 connected from 10.20.201.59:54240
+[master    24.24s] csc611m-08-server2/p8#14 connected from 10.20.201.59:54252
+[master    24.24s] csc611m-08-server2/p5#15 connected from 10.20.201.59:54248
+[master    24.24s] csc611m-08-server2/p6#16 connected from 10.20.201.59:54260
+[master    63.80s] csc611m-08-server2/p4#13 told to shut down
+[master    63.80s] csc611m-08-server2/p3#11 told to shut down
+[master    63.80s] All images done. Sending SHUTDOWN to workers.
+[master    63.80s] csc611m-08-server1/p6#8 told to shut down
+[master    63.80s] csc611m-08-server1/p7#3 told to shut down
+[master    63.80s] csc611m-08-server1/p5#2 told to shut down
+[master    63.80s] csc611m-08-server2/p7#12 told to shut down
+[master    63.80s] Results written to /root/mp2/output/ocr_results.csv
+[master    63.80s] csc611m-08-server1/p2#6 told to shut down
+[master    63.80s] csc611m-08-server2/p6#16 told to shut down
+[master    63.80s] csc611m-08-server1/p4#1 told to shut down
+[master    63.80s] csc611m-08-server1/p8#7 told to shut down
+[master    63.80s] csc611m-08-server2/p1#10 told to shut down
+[master    63.80s] csc611m-08-server2/p5#15 told to shut down
+[master    63.80s] csc611m-08-server2/p8#14 told to shut down
+[master    63.80s] csc611m-08-server1/p3#5 told to shut down
+[master    63.80s] csc611m-08-server1/p1#4 told to shut down
+[master    63.80s] csc611m-08-server2/p2#9 told to shut down
+
+----- Pipeline Summary -----
+Total Images Processed: 2000 / 2000
+Worker nodes seen: 2 (csc611m-08-server1, csc611m-08-server2)
+Worker processes seen: 16
+Images reassigned after failures: 0
+Duplicate results rejected: 0
+Total Processing Time (first dispatch to last result): 39553.62 ms
+Images per worker process:
+  csc611m-08-server1/p1#4: 125
+  csc611m-08-server1/p2#6: 122
+  csc611m-08-server1/p3#5: 123
+  csc611m-08-server1/p4#1: 122
+  csc611m-08-server1/p5#2: 123
+  csc611m-08-server1/p6#8: 122
+  csc611m-08-server1/p7#3: 124
+  csc611m-08-server1/p8#7: 121
+  csc611m-08-server2/p1#10: 128
+  csc611m-08-server2/p2#9: 127
+  csc611m-08-server2/p3#11: 126
+  csc611m-08-server2/p4#13: 127
+  csc611m-08-server2/p5#15: 126
+  csc611m-08-server2/p6#16: 128
+  csc611m-08-server2/p7#12: 129
+  csc611m-08-server2/p8#14: 127
+
+----- Accuracy Report -----
+Total Characters: 16760
+Total Errors: 540
+Character Accuracy: 96.78%
+Word Accuracy: 87.00%

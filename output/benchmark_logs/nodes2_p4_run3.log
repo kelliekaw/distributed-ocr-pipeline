@@ -1,0 +1,46 @@
+----- Distributed OCR Pipeline: Master -----
+Image directory: /root/bigset
+Images queued: 2000
+Listening on port 5000
+Waiting for 8 worker processes before dispatching
+[master    54.83s] csc611m-08-server1/p1#1 connected from 10.20.201.58:46666
+[master    54.83s] csc611m-08-server1/p2#2 connected from 10.20.201.58:46682
+[master    54.83s] csc611m-08-server1/p4#3 connected from 10.20.201.58:46708
+[master    54.83s] csc611m-08-server1/p3#4 connected from 10.20.201.58:46698
+[master    58.69s] csc611m-08-server2/p1#5 connected from 10.20.201.59:48870
+[master    58.69s] csc611m-08-server2/p3#6 connected from 10.20.201.59:48872
+[master    58.69s] csc611m-08-server2/p2#7 connected from 10.20.201.59:48884
+[master    58.69s] csc611m-08-server2/p4#8 connected from 10.20.201.59:48886
+[master    96.06s] csc611m-08-server2/p1#5 told to shut down
+[master    96.06s] csc611m-08-server2/p2#7 told to shut down
+[master    96.06s] All images done. Sending SHUTDOWN to workers.
+[master    96.06s] csc611m-08-server2/p4#8 told to shut down
+[master    96.06s] csc611m-08-server1/p2#2 told to shut down
+[master    96.06s] csc611m-08-server2/p3#6 told to shut down
+[master    96.06s] csc611m-08-server1/p1#1 told to shut down
+[master    96.06s] csc611m-08-server1/p3#4 told to shut down
+[master    96.06s] csc611m-08-server1/p4#3 told to shut down
+[master    96.07s] Results written to /root/mp2/output/ocr_results.csv
+
+----- Pipeline Summary -----
+Total Images Processed: 2000 / 2000
+Worker nodes seen: 2 (csc611m-08-server1, csc611m-08-server2)
+Worker processes seen: 8
+Images reassigned after failures: 0
+Duplicate results rejected: 0
+Total Processing Time (first dispatch to last result): 37371.62 ms
+Images per worker process:
+  csc611m-08-server1/p1#1: 243
+  csc611m-08-server1/p2#2: 248
+  csc611m-08-server1/p3#4: 250
+  csc611m-08-server1/p4#3: 247
+  csc611m-08-server2/p1#5: 259
+  csc611m-08-server2/p2#7: 251
+  csc611m-08-server2/p3#6: 251
+  csc611m-08-server2/p4#8: 251
+
+----- Accuracy Report -----
+Total Characters: 16760
+Total Errors: 540
+Character Accuracy: 96.78%
+Word Accuracy: 87.00%
