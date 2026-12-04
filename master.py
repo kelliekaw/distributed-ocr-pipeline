@@ -56,7 +56,7 @@ class TaskBoard:
             task_id: {"filename": name, "state": PENDING, "worker": None, "attempts": 0}
             for task_id, name in enumerate(filenames, start=1)
         }
-        self.pending = collections.deque(self.tasks)  # task ids, FIFO
+        self.pending = collections.deque(self.tasks)
         self.results = {}                             # task_id -> result dict
         self.done_count = 0
         self.min_workers = min_workers
@@ -95,7 +95,6 @@ class TaskBoard:
                     if self.first_dispatch is None:
                         self.first_dispatch = time.perf_counter()
                     return task_id, task["filename"]
-                # Nothing to hand out right now, but not finished either.
                 # The timeout is only a safety net; notify_all() normally wakes us.
                 self.cond.wait(timeout=1.0)
 
@@ -144,7 +143,6 @@ class TaskBoard:
                     task["state"] = PENDING
                     task["worker"] = None
                     requeued.append(task_id)
-            # Front of the queue so the lost images are redone soon
             for task_id in reversed(requeued):
                 self.pending.appendleft(task_id)
             self.reassigned += len(requeued)
@@ -221,7 +219,7 @@ class WorkerHandler(socketserver.BaseRequestHandler):
                 with open(os.path.join(server.image_dir, filename), "rb") as f:
                     data = f.read()
             except OSError as error:
-                # Keep a row so the CSV still accounts for every image (as in MP1)
+                # Keep a row so the CSV still accounts for every image
                 log(f"Could not read {filename}: {error}")
                 board.complete(worker_id, task_id, "", 0.0, error=str(error))
                 continue
@@ -275,8 +273,6 @@ def write_csv(results):
             writer.writerow([idx, r["filename"], r["text"], f"{r['processing_time_ms']:.2f}"])
     log(f"Results written to {OUTPUT_FILE}")
 
-
-# ----- Accuracy report (from MP1) -----
 
 def load_labels(image_dir):
     labels_file = os.path.join(image_dir, "labels.txt")

@@ -35,6 +35,7 @@ Deployed on three CCSCloud2 (Proxmox VE) containers:
 | `common/ocr.py` | Preprocessing and Tesseract inference (from MP1) |
 | `master_config.txt` / `worker_config.txt` | Config files from the spec |
 | `benchmark.py` | Runs the master repeatedly for 1..N worker nodes and computes speedup and efficiency |
+| `make_dataset.py` | Copies `dataset/` N times (with labels) to make a larger set for benchmarking and the fault-tolerance demo |
 | `tests/test_taskboard.py` | Unit tests for the master's shared state (reassignment, exactly-once, no deadlock) |
 
 ## Protocol
@@ -107,11 +108,18 @@ python3 benchmark.py --nodes 1,2 --procs 2 --runs 3 --image-dir /dataset
 ```
 
 For every run it starts the master and prints how many worker nodes to start; run `python3 worker.py` on that many worker nodes. Runs where the wrong number of nodes or processes connected, or an image had to be reassigned, are discarded and repeated. It writes:
-- `output/benchmark_results.csv`: median time, S = T1/Tn and E = S/n per node count
-- `output/benchmark_runs.csv`: every individual run
+- `output/benchmark_results_p<procs>.csv`: median time, S = T1/Tn and E = S/n per node count
+- `output/benchmark_runs_p<procs>.csv`: every individual run
+- `output/benchmark_all.csv`: every nodes × processes configuration measured so far, with throughput (images/s), S and E; the fastest one is printed at the end
 - `output/benchmark_logs/`: the master log of each run
 
-`--procs` must match `n_workers` on the worker nodes. Repeat with different `n_workers` values to find the optimal configuration. Afterwards, run `master.py` on the normal dataset again, since each benchmark run overwrites `ocr_results.csv`.
+`--procs` must match `n_workers` on the worker nodes. Repeat with different `n_workers` values (e.g. 1, 2, 4, `nproc`) to find the optimal configuration.
+
+100 images finish in about 2 s, which is short for stable timings and too short to stop a node mid-run. Build a larger set on the master first:
+
+```bash
+python3 make_dataset.py --copies 20 --out /root/bigset   # 2000 images + labels.txt
+``` Afterwards, run `master.py` on the normal dataset again, since each benchmark run overwrites `ocr_results.csv`.
 
 ## Other master output
 

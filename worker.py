@@ -22,7 +22,6 @@ CONNECT_RETRY_SECONDS = 60  # how long to keep retrying if the master isn't up y
 
 
 def log(print_lock, node, proc, message):
-    # The console is shared by all processes on this node
     with print_lock:
         print(f"[{node} p{proc}] {message}", flush=True)
 
@@ -49,7 +48,6 @@ def worker_process(host, port, node, proc, print_lock, stats_lock, processed, bu
     # Don't inherit the parent's stop handler; a signal simply ends this process
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    # Import here so the parent process doesn't need Tesseract loaded
     from common.ocr import decode_image, preprocess_image, run_ocr
 
     sock = connect(host, port, print_lock, node, proc)

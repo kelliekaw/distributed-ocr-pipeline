@@ -10,7 +10,7 @@ many raw bytes follow. JSON is used instead of pickle because unpickling data
 received from a socket can run arbitrary code.
 
 Message types
-  worker -> master   HELLO       {node, pid}                       register a worker process
+  worker -> master   HELLO       {node, proc, pid}                 register a worker process
                      GET_TASK    {}                                ask for the next image
                      RESULT      {task_id, filename, text, processing_time_ms}
   master -> worker   WELCOME     {worker_id}
