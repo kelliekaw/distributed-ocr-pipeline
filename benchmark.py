@@ -36,8 +36,13 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_DIR = os.path.join(BASE_DIR, "output")
 LOG_DIR = os.path.join(OUTPUT_DIR, "benchmark_logs")
 SUMMARY_FILE = os.path.join(OUTPUT_DIR, "run_summary.json")
-RESULTS_FILE = os.path.join(OUTPUT_DIR, "benchmark_results.csv")
-RUNS_FILE = os.path.join(OUTPUT_DIR, "benchmark_runs.csv")
+# Per-configuration files are suffixed with the processes per node, so running
+# again with a different --procs doesn't overwrite earlier results.
+RESULTS_FILE = os.path.join(OUTPUT_DIR, "benchmark_results_p{procs}.csv")
+RUNS_FILE = os.path.join(OUTPUT_DIR, "benchmark_runs_p{procs}.csv")
+ALL_FILE = os.path.join(OUTPUT_DIR, "benchmark_all.csv")
+ALL_HEADER = ["Worker Nodes", "Processes per Node", "Total Processes", "Images",
+              "Median Time (ms)", "Images/s", "Speedup", "Efficiency"]
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tiff"}
 
 
@@ -130,7 +135,7 @@ def main():
             while True:
                 label = f"Run {r}/{args.runs}"
                 summary = run_once(label, n, args.procs, config_path,
-                                   os.path.join(LOG_DIR, f"nodes{n}_run{r}.log"))
+                                   os.path.join(LOG_DIR, f"nodes{n}_p{args.procs}_run{r}.log"))
                 problem = check_run(summary, n, args.procs, n_images)
                 if problem is None:
                     break
@@ -139,7 +144,9 @@ def main():
             runs.append([n, args.procs, r, f"{summary['total_ms']:.0f}", " ".join(summary["nodes"])])
             print(f"{label}, {n} node(s): {summary['total_ms']:.0f} ms ({', '.join(summary['nodes'])})")
 
-    with open(RUNS_FILE, "w", newline="", encoding="utf-8") as f:
+    runs_file = RUNS_FILE.format(procs=args.procs)
+    results_file = RESULTS_FILE.format(procs=args.procs)
+    with open(runs_file, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["Worker Nodes", "Processes per Node", "Run", "Total Time (ms)", "Nodes"])
         writer.writerows(runs)
@@ -151,7 +158,7 @@ def main():
         tn = statistics.median(times[n])
         speedup = t1 / tn
         rows.append([n, args.procs, f"{tn:.0f}", f"{speedup:.2f}", f"{speedup / n:.2f}"])
-    with open(RESULTS_FILE, "w", newline="", encoding="utf-8") as f:
+    with open(results_file, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(header)
         writer.writerows(rows)
@@ -160,9 +167,38 @@ def main():
     print("".join(f"{h:>20}" for h in header))
     for row in rows:
         print("".join(f"{v:>20}" for v in row))
-    print(f"\nSummary written to {RESULTS_FILE}")
-    print(f"Every run written to {RUNS_FILE}")
+    print(f"\nSummary written to {results_file}")
+    print(f"Every run written to {runs_file}")
+    update_all(node_counts, args.procs, n_images, times)
     print("Note: ocr_results.csv now holds the last benchmark run.")
+
+
+def update_all(node_counts, procs, n_images, times):
+    """Merge this configuration into benchmark_all.csv (one row per
+    nodes x processes) and report the fastest configuration so far.
+    Speedup and efficiency stay relative to 1 node with the same processes."""
+    merged = {}
+    if os.path.exists(ALL_FILE):
+        with open(ALL_FILE, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                merged[(int(row["Worker Nodes"]), int(row["Processes per Node"]))] = row
+    t1 = statistics.median(times[1])
+    for n in node_counts:
+        tn = statistics.median(times[n])
+        merged[(n, procs)] = dict(zip(ALL_HEADER, [
+            n, procs, n * procs, n_images, f"{tn:.0f}", f"{n_images / (tn / 1000):.1f}",
+            f"{t1 / tn:.2f}", f"{t1 / tn / n:.2f}"]))
+    with open(ALL_FILE, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=ALL_HEADER)
+        writer.writeheader()
+        for key in sorted(merged):
+            writer.writerow(merged[key])
+
+    # Different runs may use different image sets, so compare throughput
+    best = max(merged.values(), key=lambda r: float(r["Images/s"]))
+    print(f"All configurations so far: {ALL_FILE}")
+    print(f"Fastest so far: {best['Worker Nodes']} node(s) x {best['Processes per Node']} process(es) "
+          f"= {best['Images/s']} images/s")
 
 
 if __name__ == "__main__":
